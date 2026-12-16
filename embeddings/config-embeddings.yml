@@ -1,0 +1,60 @@
+# collection-reverse-lookup configuration
+#
+# Edit this file, then run `rake build_embeddings` to (re)generate the search
+# data. The build exports these settings to assets/embeddings/data/manifest.json,
+# and the search page configures itself from that manifest — no page edits needed.
+
+# Which embedding model to use. One of:
+#   siglip    - SigLIP Base Patch 16 (PMC Archive default). Best overall
+#               reverse-image + text-to-image retrieval on print marks, and
+#               strongest across graphic <-> blind-emboss domains. ~100 MB
+#               vision download (~111 MB optional text tower). 768-dim.
+#   clip-b16  - CLIP ViT-B/16. Close runner-up on reverse-image retrieval with
+#               slightly smaller downloads (~88 MB vision, ~65 MB optional text)
+#               and faster CPU/WASM queries. 512-dim.
+#   clip      - CLIP ViT-B/32 (legacy default). ~89 MB vision, ~65 MB text.
+#               512-dim. Prefer clip-b16 or siglip for fine marks.
+#   dinov2    - DINOv2-small. Best lightweight option (~24 MB download, no text
+#               search); pairs well with `adaptive` preprocessing. 384-dim.
+#   mobilenet - MobileCLIP-S0 (~12 MB). Smallest download, but weak on real
+#               cross-domain photos/crops — use only for near-exact copies.
+model: siglip
+
+# Image preprocessing profile, applied identically at build time and to user
+# uploads in the browser (oversized photos are capped to 512 px first). One of:
+#   standard - flatten transparency to white, pad to square. Best for
+#              photographs and continuous-tone images.
+#   lineart  - flatten to white, grayscale, 2–98% contrast stretch, pad to
+#              square. Recommended default with `siglip` on print marks;
+#              normalizes paper tone without hurting text search.
+#   adaptive - local illumination flattening (removes uneven raking-light
+#              paper gradients) + contrast stretch, pad to square. Strongest
+#              profile for `dinov2` and high Top-12 recall on `clip-b16`.
+#   binary   - lineart steps, then Otsu-threshold to pure black-on-white
+#              before square padding. Can help coarse ViT-B/32 (`clip`) on
+#              high-contrast marks, but hurts patch-16 models (`siglip`,
+#              `clip-b16`) and destroys continuous-tone photographs.
+preprocessing: lineart
+
+# Collection inputs. Local object_location values are project-root paths
+# (for example, /objects/image.jpg); remote URLs are downloaded to this cache.
+# Local cache directory for remote http(s):// object_location images (gitignored).
+objects_cache_dir: embeddings/scripts/.cache/images
+# Metadata CSV path is derived automatically from _config.yml "metadata"
+# (resolved as _data/<metadata>.csv), so it is no longer configured here.
+
+# CSV column that holds each image's filename (used to join metadata).
+filename_field: filename
+
+# Where generated artifacts are written. The search page expects to find
+# them at data/ relative to itself.
+output_dir: assets/embeddings/data
+
+# Default number of results the search page shows.
+top_k: 12
+
+# Offer free-text ("text-to-image") search on the search page. This only
+# takes effect for models with registered text towers (siglip, clip-b16, clip).
+# The text tower is downloaded only when a visitor chooses text search. Set
+# false to hide the option entirely.
+text_search: true

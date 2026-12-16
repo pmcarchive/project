@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "generated_at": "2026-12-16T01:07:07Z",
+  "config": {
+    "model": "siglip",
+    "preprocessing": "lineart"
+  },
+  "source": {
+    "objects_cache_dir": "/Users/ewilliamson/Documents/github/pmcarchive/project/embeddings/scripts/.cache/images",
+    "metadata_csv": "/Users/ewilliamson/Documents/github/pmcarchive/project/_data/cb-pmcarchive.csv"
+  },
+  "counts": {
+    "images_found": 212,
+    "metadata_rows": 219,
+    "embeddings_built": 212,
+    "skipped_images": 0,
+    "unmatched_metadata_rows": 0
+  },
+  "unmatched_metadata_filenames": [],
+  "skipped": []
+}

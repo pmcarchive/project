@@ -1,0 +1,113 @@
+# image-embeddings-search GitHub Action
+# this action file extends the default Jekyll build action
+# adding a check to rebuild the search embeddings if necessary as part of the build process
+#
+# This workflow uses actions that are not certified by GitHub.
+# They are provided by a third-party and are governed by
+# separate terms of service, privacy policy, and support
+# documentation.
+
+# Sample workflow for building and deploying a Jekyll site to GitHub Pages
+name: Deploy Jekyll site to Pages
+
+on:
+  # Runs on pushes targeting the default branch
+  push:
+    branches: ["main"]
+
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+# Default permissions for deploying; the build job adds write access for generated artifacts.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
+# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  # Build job
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Ruby
+        # https://github.com/ruby/setup-ruby#versioning
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0' # Not needed with a .ruby-version file
+          bundler-cache: true # runs 'bundle install' and caches installed gems automatically
+          cache-version: 1 # Increment this number if you need to re-download cached gems
+      - name: Check whether embeddings need rebuilding
+        id: embeddings-check
+        run: bundle exec rake check_embeddings
+      - name: Set up pnpm with node
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        # https://github.com/pnpm/setup
+        uses: pnpm/setup@v3
+        with:
+          version: 11
+          runtime: node@24
+      - name: Install embedding dependencies
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        run: bundle exec rake setup_embeddings
+      - name: Build embeddings
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        run: bundle exec rake build_embeddings
+      - name: Record successful embedding build
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        run: bundle exec rake record_embeddings_build
+      - name: Commit updated embedding artifacts
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        env:
+          OUTPUT_DIR: ${{ steps.embeddings-check.outputs.output_dir }}
+        run: |
+          git --literal-pathspecs add -- "$OUTPUT_DIR/manifest.json" \
+            "$OUTPUT_DIR/embeddings.bin" \
+            "$OUTPUT_DIR/index.json" \
+            "$OUTPUT_DIR/build-info.json" \
+            "$OUTPUT_DIR/preprocess.log" \
+            "$OUTPUT_DIR/build-fingerprint.json"
+
+          if git diff --cached --quiet; then
+            echo "Embedding artifacts are unchanged; nothing to commit."
+          else
+            # The same run continues through the site build and deployment.
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update image embedding artifacts"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v6
+      - name: Build with Jekyll
+        # Outputs to the './_site' directory by default
+        run: bundle exec jekyll build --baseurl "${{ steps.pages.outputs.base_path }}"
+        env:
+          JEKYLL_ENV: production
+      - name: Upload artifact
+        # Automatically uploads an artifact from the './_site' directory by default
+        uses: actions/upload-pages-artifact@v5
+
+  # Deployment job
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
