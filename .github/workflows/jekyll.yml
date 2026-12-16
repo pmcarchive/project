@@ -1,3 +1,7 @@
+# image-embeddings-search GitHub Action
+# this action file extends the default Jekyll build action
+# adding a check to rebuild the search embeddings if necessary as part of the build process
+#
 # This workflow uses actions that are not certified by GitHub.
 # They are provided by a third-party and are governed by
 # separate terms of service, privacy policy, and support
@@ -14,7 +18,7 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
+# Default permissions for deploying; the build job adds write access for generated artifacts.
 permissions:
   contents: read
   pages: write
@@ -30,19 +34,63 @@ jobs:
   # Build job
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup Ruby
-        # https://github.com/ruby/setup-ruby/releases/tag/v1.207.0
-        uses: ruby/setup-ruby@4a9ddd6f338a97768b8006bf671dfbad383215f4
+        # https://github.com/ruby/setup-ruby#versioning
+        uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.4' # Not needed with a .ruby-version file
+          ruby-version: '4.0' # Not needed with a .ruby-version file
           bundler-cache: true # runs 'bundle install' and caches installed gems automatically
-          cache-version: 0 # Increment this number if you need to re-download cached gems
+          cache-version: 1 # Increment this number if you need to re-download cached gems
+      - name: Check whether embeddings need rebuilding
+        id: embeddings-check
+        run: bundle exec rake check_embeddings
+      - name: Set up pnpm with node
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        # https://github.com/pnpm/setup
+        uses: pnpm/setup@v3
+        with:
+          version: 11
+          runtime: node@24
+      - name: Install embedding dependencies
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        run: bundle exec rake setup_embeddings
+      - name: Build embeddings
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        run: bundle exec rake build_embeddings
+      - name: Record successful embedding build
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        run: bundle exec rake record_embeddings_build
+      - name: Commit updated embedding artifacts
+        if: steps.embeddings-check.outputs.should_build == 'true'
+        env:
+          OUTPUT_DIR: ${{ steps.embeddings-check.outputs.output_dir }}
+        run: |
+          git --literal-pathspecs add -- "$OUTPUT_DIR/manifest.json" \
+            "$OUTPUT_DIR/embeddings.bin" \
+            "$OUTPUT_DIR/index.json" \
+            "$OUTPUT_DIR/build-info.json" \
+            "$OUTPUT_DIR/preprocess.log" \
+            "$OUTPUT_DIR/build-fingerprint.json"
+
+          if git diff --cached --quiet; then
+            echo "Embedding artifacts are unchanged; nothing to commit."
+          else
+            # The same run continues through the site build and deployment.
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update image embedding artifacts"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
       - name: Setup Pages
         id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Build with Jekyll
         # Outputs to the './_site' directory by default
         run: bundle exec jekyll build --baseurl "${{ steps.pages.outputs.base_path }}"
@@ -50,7 +98,7 @@ jobs:
           JEKYLL_ENV: production
       - name: Upload artifact
         # Automatically uploads an artifact from the './_site' directory by default
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
 
   # Deployment job
   deploy:
